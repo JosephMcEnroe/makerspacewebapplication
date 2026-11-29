@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import { businessDateTime } from "@/lib/businessTime";
-import { fulfillReservation } from "@/lib/reservationCheckout";
+import { fulfillReservation, expireEquipmentReservation } from "@/lib/reservationCheckout";
 import { handleEquipmentRefundEvent } from "@/lib/equipmentRefundService";
 import { membershipRepositry } from "@/Data_Access_Layer/MembershipRepository";
 import { paymentRepository } from "@/Data_Access_Layer/paymentRepository";
@@ -244,6 +244,11 @@ export default async function handler(req, res) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
         await handleCheckoutCompleted(event.data.object);
+        break;
+      case "checkout.session.expired":
+        if (event.data.object.metadata?.purchase_type === "reservation") {
+          await expireEquipmentReservation(event.data.object);
+        }
         break;
       case "invoice.paid":
         await handleInvoicePaid(event.data.object);
