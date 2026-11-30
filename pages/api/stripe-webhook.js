@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import { businessDateTime } from "@/lib/businessTime";
-import { fulfillReservation } from "@/lib/reservationCheckout";
+import { fulfillReservation, expireEquipmentReservation } from "@/lib/reservationCheckout";
 import { handleEquipmentRefundEvent } from "@/lib/equipmentRefundService";
 import { membershipRepositry } from "@/Data_Access_Layer/MembershipRepository";
 import { paymentRepository } from "@/Data_Access_Layer/paymentRepository";
@@ -79,7 +79,15 @@ async function getMembershipType(session) {
 
 async function handleCheckoutCompleted(session) {
   if (session.metadata?.purchase_type === "reservation") {
+    console.log(
+        `[Webhook] Starting reservation fulfillment | Session: ${session.id}`
+    );
+
     await fulfillReservation(session);
+
+    console.log(
+        `[Webhook] Reservation fulfillment completed | Session: ${session.id}`
+    );
     return;
   }
   console.log(`[Webhook] Processing checkout.session.completed for session: ${session.id}`);
@@ -229,6 +237,7 @@ export default async function handler(req, res) {
   try {
     const rawBody = await readRawBody(req);
     event = stripe.webhooks.constructEvent(rawBody, req.headers["stripe-signature"], process.env.STRIPE_WEBHOOK_SECRET);
+    console.log(`[Webhook] Received event: ${event.type} | Event ID: ${event.id}`);
   } catch (err) {
     console.error("Stripe webhook signature verification failed:", err.message);
     return res.status(400).json({ error: "Invalid signature" });
@@ -244,6 +253,11 @@ export default async function handler(req, res) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
         await handleCheckoutCompleted(event.data.object);
+        break;
+      case "checkout.session.expired":
+        if (event.data.object.metadata?.purchase_type === "reservation") {
+          await expireEquipmentReservation(event.data.object);
+        }
         break;
       case "invoice.paid":
         await handleInvoicePaid(event.data.object);
