@@ -1,4 +1,4 @@
-import { query } from "@/lib/db";
+import { getPool, query } from "@/lib/db";
 
 export class membershipRepositry {
     async findAllMembership() {
@@ -92,7 +92,6 @@ export class membershipRepositry {
             membership.role_of_membership,
             membership.period_start_date,
             membership.period_end_date,
-            membership.rfid_id,
             membership.status
         ];
         const updated = await query(
@@ -100,8 +99,7 @@ export class membershipRepositry {
              SET role_of_membership = $2,
                  period_start_date = $3,
                  period_end_date = $4,
-                 rfid_id = $5,
-                 status = $6
+                 status = $5
              WHERE user_id = $1
              RETURNING membership_id, user_id, role_of_membership, period_start_date, period_end_date, rfid_id, status`,
             params
@@ -109,12 +107,49 @@ export class membershipRepositry {
         if (updated.rows[0]) return updated.rows[0];
 
         const inserted = await query(
-            `INSERT INTO "membership" (user_id, role_of_membership, period_start_date, period_end_date, rfid_id, status)
-             VALUES ($1, $2, $3, $4, $5, $6)
+            `INSERT INTO "membership" (user_id, role_of_membership, period_start_date, period_end_date, status)
+             VALUES ($1, $2, $3, $4, $5)
              RETURNING membership_id, user_id, role_of_membership, period_start_date, period_end_date, rfid_id, status`,
             params
         );
         return inserted.rows[0] || null;
+    }
+
+    async assignRfidFromTap(userId, tapId) {
+        const client = await getPool().connect();
+        try {
+            await client.query("BEGIN");
+            const tap = await client.query(
+                `UPDATE public.card_assignment_taps
+                 SET claimed_at = statement_timestamp() AT TIME ZONE 'America/New_York'
+                 WHERE tap_id = $1 AND claimed_at IS NULL
+                   AND tapped_at BETWEEN
+                       (statement_timestamp() AT TIME ZONE 'America/New_York') - interval '10 minutes'
+                       AND (statement_timestamp() AT TIME ZONE 'America/New_York')
+                 RETURNING card_id`,
+                [tapId]
+            );
+            if (!tap.rows.length) {
+                await client.query("ROLLBACK");
+                return null;
+            }
+            const result = await client.query(
+                `UPDATE public.membership
+                 SET rfid_id = $2
+                 WHERE user_id = $1 AND NOT EXISTS (
+                     SELECT 1 FROM public.membership WHERE lower(rfid_id) = $2
+                 )
+                 RETURNING membership_id, user_id, role_of_membership, period_start_date, period_end_date, rfid_id, status`,
+                [userId, tap.rows[0].card_id]
+            );
+            await client.query(result.rows.length ? "COMMIT" : "ROLLBACK");
+            return result.rows[0] || null;
+        } catch (error) {
+            await client.query("ROLLBACK");
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     //Staff assigns (or clears) the RFID card on an existing membership

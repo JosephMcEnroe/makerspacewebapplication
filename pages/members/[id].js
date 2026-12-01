@@ -351,9 +351,9 @@ export default function MemberDetailPage({ navRole, viewerIsAdmin, canEdit, memb
                   <input type="date" className={styles.input} value={plan.period_end_date} onChange={updatePlan("period_end_date")} required />
                 </label>
                 <div className={`${styles.field} ${styles.fullWidth}`}>
-                  <label htmlFor="member-rfid">RFID card</label>
+                  <span>RFID card</span>
                   <div className={styles.inlineField}>
-                    <input id="member-rfid" className={styles.input} value={membership.rfid_id} placeholder="No card assigned" readOnly />
+                    <span className={styles.readOnlyValue}>{membership.rfid_id || "No card assigned"}</span>
                     <button type="button" className={styles.secondaryBtn} onClick={() => setChangingRfid(true)} disabled={!membership.exists}>
                       Change RFID
                     </button>

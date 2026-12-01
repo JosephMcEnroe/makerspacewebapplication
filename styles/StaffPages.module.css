@@ -84,6 +84,7 @@
 }
 
 .input,
+.readOnlyValue,
 .select,
 .textarea {
   width: 100%;
@@ -498,8 +499,11 @@
   gap: 0.75rem;
 }
 
-.inlineField .input {
+.inlineField .readOnlyValue {
   flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: none;
 }
 
 /* Staff modal dialogs (dark theme) */
@@ -571,6 +575,82 @@ dialog.modal {
   margin-bottom: 1.1rem;
   font-size: 0.82rem;
   color: #b3a094;
+}
+
+.tapFieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #baa89b;
+  font-size: 0.78rem;
+}
+
+.tapFieldset legend {
+  padding: 0;
+  margin-bottom: 0.45rem;
+  font-weight: 600;
+}
+
+.tapList {
+  display: grid;
+  gap: 0.4rem;
+  max-height: 15rem;
+  overflow-y: auto;
+}
+
+.tapRow {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #4a352e;
+  border-radius: 8px;
+  background: #1c1310;
+  cursor: pointer;
+}
+
+.tapRow:hover,
+.tapRow:focus-within,
+.tapRow:has(input:checked) {
+  border-color: #f0a752;
+}
+
+.tapRow:has(input:checked) {
+  background: #39271b;
+}
+
+.tapRow input {
+  margin: 0;
+  flex: 0 0 auto;
+  accent-color: #f0a752;
+}
+
+.tapDetails {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.tapCardId {
+  color: #fff;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.manualEntry {
+  margin-top: 0.85rem;
+}
+
+.manualEntryButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #f0a752;
+  font: inherit;
+  font-size: 0.82rem;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .modalFooter {
