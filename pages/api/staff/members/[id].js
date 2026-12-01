@@ -44,6 +44,14 @@ export default async function handler(req, res) {
   }
 
   const { user: userInput, membership: membershipInput, rfid: rfidInput } = req.body || {};
+  const tapId = rfidInput?.tap_id;
+  if (tapId !== undefined && (
+    typeof tapId !== "string" || !/^[1-9][0-9]{0,18}$/.test(tapId) ||
+    BigInt(tapId) > 9223372036854775807n || userInput || membershipInput ||
+    rfidInput.rfid_id !== undefined
+  )) {
+    return res.status(400).json({ error: "Provide a valid tap ID by itself." });
+  }
   const currentRole = existingMembership?.role_of_membership || "MEMBER";
   const role = membershipInput?.role_of_membership === undefined && !session.isAdmin
     ? currentRole : membershipInput?.role_of_membership;
@@ -80,8 +88,6 @@ export default async function handler(req, res) {
         status: membershipInput.status,
         period_start_date: membershipInput.period_start_date,
         period_end_date: membershipInput.period_end_date,
-        // The card is changed separately (rfidInput below) so a stale form can't overwrite it
-        rfid_id: existingMembership?.rfid_id ?? null,
       };
       if (!STATUSES.includes(details.status)) return res.status(400).json({ error: "Choose a valid status." });
       if (!DATE_PATTERN.test(details.period_start_date || "") || !DATE_PATTERN.test(details.period_end_date || "")) {
@@ -95,7 +101,12 @@ export default async function handler(req, res) {
 
     if (rfidInput) {
       if (!updatedMembership) return res.status(400).json({ error: "Create a membership before assigning an RFID card." });
-      updatedMembership = await memberships.updateRfidForUser(memberId, text(rfidInput.rfid_id, 64) || null);
+      updatedMembership = tapId === undefined
+        ? await memberships.updateRfidForUser(memberId, text(rfidInput.rfid_id, 64) || null)
+        : await memberships.assignRfidFromTap(memberId, tapId);
+      if (!updatedMembership) {
+        return res.status(409).json({ error: "The card or membership is no longer available. Tap the card again if it is still unassigned." });
+      }
     }
 
     return res.status(200).json({ ok: true, user: updatedUser, membership: updatedMembership });
