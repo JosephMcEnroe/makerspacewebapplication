@@ -1,5 +1,7 @@
 import Stripe from "stripe";
-import { fulfillReservation } from "@/lib/reservationCheckout";
+import { businessDateTime } from "@/lib/businessTime";
+import { fulfillReservation, expireEquipmentReservation } from "@/lib/reservationCheckout";
+import { handleEquipmentRefundEvent } from "@/lib/equipmentRefundService";
 import { membershipRepositry } from "@/Data_Access_Layer/MembershipRepository";
 import { paymentRepository } from "@/Data_Access_Layer/paymentRepository";
 
@@ -20,10 +22,10 @@ async function readRawBody(req) {
   return Buffer.concat(chunks);
 }
 
-// Unix seconds (or a Date) -> 'YYYY-MM-DD' for the DATE columns on the membership table
+// Store the Eastern calendar date used by membership eligibility checks.
 function toDateString(value) {
   const date = typeof value === "number" ? new Date(value * 1000) : value;
-  return date.toISOString().slice(0, 10);
+  return businessDateTime(date).slice(0, 10);
 }
 
 // Newer Stripe API versions moved the billing period onto the subscription items
@@ -77,7 +79,15 @@ async function getMembershipType(session) {
 
 async function handleCheckoutCompleted(session) {
   if (session.metadata?.purchase_type === "reservation") {
+    console.log(
+        `[Webhook] Starting reservation fulfillment | Session: ${session.id}`
+    );
+
     await fulfillReservation(session);
+
+    console.log(
+        `[Webhook] Reservation fulfillment completed | Session: ${session.id}`
+    );
     return;
   }
   console.log(`[Webhook] Processing checkout.session.completed for session: ${session.id}`);
@@ -227,6 +237,7 @@ export default async function handler(req, res) {
   try {
     const rawBody = await readRawBody(req);
     event = stripe.webhooks.constructEvent(rawBody, req.headers["stripe-signature"], process.env.STRIPE_WEBHOOK_SECRET);
+    console.log(`[Webhook] Received event: ${event.type} | Event ID: ${event.id}`);
   } catch (err) {
     console.error("Stripe webhook signature verification failed:", err.message);
     return res.status(400).json({ error: "Invalid signature" });
@@ -234,9 +245,19 @@ export default async function handler(req, res) {
 
   try {
     switch (event.type) {
+      case "refund.created":
+      case "refund.updated":
+      case "refund.failed":
+        await handleEquipmentRefundEvent(event.data.object);
+        break;
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
         await handleCheckoutCompleted(event.data.object);
+        break;
+      case "checkout.session.expired":
+        if (event.data.object.metadata?.purchase_type === "reservation") {
+          await expireEquipmentReservation(event.data.object);
+        }
         break;
       case "invoice.paid":
         await handleInvoicePaid(event.data.object);

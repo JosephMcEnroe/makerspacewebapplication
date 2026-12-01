@@ -1,6 +1,7 @@
 import { useAuthContext } from "./AuthContext";
 import { useRouter } from "next/router";
 import { useEffect } from "react";
+import { useState } from "react";
 
 const publicRoutes = [
     "/",
@@ -8,6 +9,8 @@ const publicRoutes = [
     "/register",
     "/forgotPassword",
     "/resetPassword",
+    "/reservations",
+    "/tos",
 ];
 
 //This is to differentiate the public pages and private pages depending on user's authentication role

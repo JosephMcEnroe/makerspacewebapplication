@@ -27,7 +27,10 @@ export class UserRepository {
         const { rows } = await query(
             `SELECT u.user_id, u.first_name, u.last_name, u.email, u.phone_number,
                 u.waiver_status, m.membership_id, m.role_of_membership, m.status,
-                m.period_start_date, m.period_end_date
+                m.period_start_date, m.period_end_date,
+                EXISTS (
+                    SELECT 1 FROM banned b WHERE b.user_id = u.user_id
+                ) AS is_terminated
              FROM "users" u
              LEFT JOIN "membership" m ON m.user_id = u.user_id
              ORDER BY u.last_name, u.first_name, u.email`
@@ -47,6 +50,21 @@ export class UserRepository {
              WHERE user_id = $1
              RETURNING user_id, first_name, last_name, phone_number, email, notes, waiver_status`,
             [userId, user.first_name, user.last_name, user.phone_number, user.email, user.notes, user.waiver_status]
+        );
+        return rows[0] || null;
+    }
+    // Member-editable fields from the Account page form
+    async updateAccountProfile(userId, profile) {
+        const { rows } = await query(
+            `UPDATE "users"
+             SET first_name = $2,
+                 last_name = $3,
+                 date_of_birth = $4,
+                 email = $5,
+                 phone_number = $6
+             WHERE user_id = $1
+             RETURNING user_id, first_name, last_name, date_of_birth, email, phone_number`,
+            [userId, profile.first_name, profile.last_name, profile.date_of_birth, profile.email, profile.phone_number]
         );
         return rows[0] || null;
     }
@@ -194,7 +212,8 @@ export class UserRepository {
               u.user_id,
               m.status,
               m.role_of_membership,
-              m.period_start_date,
+              m.period_start_date::text AS period_start_date,
+              m.period_end_date::text AS period_end_date,
               u.first_name,
               u.last_name,
               u.waiver_status
@@ -216,7 +235,8 @@ export class UserRepository {
               u.user_id,
               m.status,
               m.role_of_membership,
-              m.period_start_date,
+              m.period_start_date::text AS period_start_date,
+              m.period_end_date::text AS period_end_date,
               u.first_name,
               u.last_name,
               u.waiver_status,

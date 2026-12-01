@@ -1,3 +1,4 @@
+import { hasActiveMembership } from "@/lib/membershipEligibility";
 import { query } from "@/lib/db";
 
 export default async function handler(req, res) {
@@ -40,7 +41,7 @@ export default async function handler(req, res) {
   // 2. Get RFID card ID from request body
   const { card_id } = req.body || {};
 
-  if (!card_id || typeof card_id !== "string") {
+  if (typeof card_id !== "string" || !card_id.trim()) {
     return res.status(400).json({
       ok: false,
       error: "Missing or invalid card_id in request body",
@@ -62,8 +63,8 @@ export default async function handler(req, res) {
           m.rfid_id,
           m.status AS member_status,
           m.role_of_membership,
-          m.period_start_date,
-          m.period_end_date
+          m.period_start_date::text AS period_start_date,
+          m.period_end_date::text AS period_end_date
        FROM membership m
        JOIN users u ON u.user_id = m.user_id
        WHERE LOWER(m.rfid_id::text) = LOWER($1::text)`,
@@ -72,6 +73,10 @@ export default async function handler(req, res) {
 
     // No membership has this RFID card
     if (userResult.rows.length === 0) {
+      await query(
+        `INSERT INTO check_in_history (user_id, card_id, status) VALUES ($1, $2, $3)`,
+        [null, normalizedCardId, "red"]
+      );
       return res.status(200).json({
         ok: false,
         status: "red",
@@ -95,7 +100,7 @@ export default async function handler(req, res) {
     let decision = "red";
     let message = "Access denied: membership is not active";
 
-    if (memberStatus === "active") {
+    if (hasActiveMembership({ ...user, status: user.member_status })) {
       decision = "green";
       message = "Access granted";
     } else if (memberStatus === "inactive") {
@@ -103,7 +108,13 @@ export default async function handler(req, res) {
       message = "Access denied: membership is inactive";
     }
 
-    // 5. Record successful check-in
+    // 5. Record the tap, including denied attempts.
+    await query(
+      `INSERT INTO check_in_history (user_id, card_id, status) VALUES ($1, $2, $3)`,
+      [user.user_id, normalizedCardId, decision]
+    );
+
+    // Record the latest successful check-in separately.
     //
     // last_check_in no longer exists in users.
     // The check_in table is now the source of truth
@@ -118,7 +129,7 @@ export default async function handler(req, res) {
       );
     }
 
-    // 6. Return result to Raspberry Pi
+    // 7. Return result to Raspberry Pi
     return res.status(200).json({
       ok: decision === "green",
       status: decision,

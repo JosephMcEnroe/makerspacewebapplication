@@ -3,8 +3,9 @@ import { requireStaffApi } from "@/lib/staffAuth";
 import { UserRepository } from "@/Data_Access_Layer/UserRepository";
 import { membershipRepositry } from "@/Data_Access_Layer/MembershipRepository";
 import { adminRepository } from "@/Data_Access_Layer/adminRepository";
+import bannedRepository from "@/Data_Access_Layer/bannedRepository";
+import { MEMBERSHIP_ROLES, STAFF_ASSIGNABLE_ROLES } from "@/lib/membershipRoles";
 
-const ROLES = ["MEMBER", "STUDENT", "INSTRUCTOR", "STAFF", "ADMIN"];
 const STATUSES = ["ACTIVE", "INACTIVE"];
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -28,18 +29,41 @@ export default async function handler(req, res) {
 
   const users = new UserRepository();
   const memberships = new membershipRepositry();
-  const [existingUser, existingMembership, targetIsAdmin] = await Promise.all([
+  const [existingUser, existingMembership, targetIsAdmin, isTerminated] = await Promise.all([
     users.findById(memberId),
     memberships.findUserMembership(memberId),
     new adminRepository().isAdmin(memberId),
+    !session.isAdmin && new bannedRepository().isUserBanned(memberId),
   ]);
   if (!existingUser) return res.status(404).json({ error: "Member not found." });
-  // Staff can't edit admin accounts or hand out roles — only admins can
   if (targetIsAdmin && !session.isAdmin) {
     return res.status(403).json({ error: "Only admins can edit admin accounts." });
   }
+  if (isTerminated) {
+    return res.status(403).json({ error: "Only admins can edit terminated accounts." });
+  }
 
-  const { user: userInput, membership: membershipInput } = req.body || {};
+  const { user: userInput, membership: membershipInput, rfid: rfidInput } = req.body || {};
+  const tapId = rfidInput?.tap_id;
+  if (tapId !== undefined && (
+    typeof tapId !== "string" || !/^[1-9][0-9]{0,18}$/.test(tapId) ||
+    BigInt(tapId) > 9223372036854775807n || userInput || membershipInput ||
+    rfidInput.rfid_id !== undefined
+  )) {
+    return res.status(400).json({ error: "Provide a valid tap ID by itself." });
+  }
+  const currentRole = existingMembership?.role_of_membership || "MEMBER";
+  const role = membershipInput?.role_of_membership === undefined && !session.isAdmin
+    ? currentRole : membershipInput?.role_of_membership;
+  if (membershipInput) {
+    if (!MEMBERSHIP_ROLES.includes(role)) {
+      return res.status(400).json({ error: "Choose a valid role." });
+    }
+    if (!session.isAdmin && role !== currentRole &&
+        (!STAFF_ASSIGNABLE_ROLES.includes(role) || !STAFF_ASSIGNABLE_ROLES.includes(currentRole))) {
+      return res.status(403).json({ error: "Staff can only assign Member, Student, or Instructor roles to members." });
+    }
+  }
 
   try {
     let updatedUser = existingUser;
@@ -59,17 +83,12 @@ export default async function handler(req, res) {
 
     let updatedMembership = existingMembership;
     if (membershipInput) {
-      const role = session.isAdmin
-        ? membershipInput.role_of_membership
-        : existingMembership?.role_of_membership || "MEMBER";
       const details = {
         role_of_membership: role,
         status: membershipInput.status,
         period_start_date: membershipInput.period_start_date,
         period_end_date: membershipInput.period_end_date,
-        rfid_id: text(membershipInput.rfid_id, 64) || null,
       };
-      if (!ROLES.includes(details.role_of_membership)) return res.status(400).json({ error: "Choose a valid role." });
       if (!STATUSES.includes(details.status)) return res.status(400).json({ error: "Choose a valid status." });
       if (!DATE_PATTERN.test(details.period_start_date || "") || !DATE_PATTERN.test(details.period_end_date || "")) {
         return res.status(400).json({ error: "Enter valid membership start and end dates." });
@@ -78,6 +97,16 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: "The membership end date must be after the start date." });
       }
       updatedMembership = await memberships.saveMembershipForUser(memberId, details);
+    }
+
+    if (rfidInput) {
+      if (!updatedMembership) return res.status(400).json({ error: "Create a membership before assigning an RFID card." });
+      updatedMembership = tapId === undefined
+        ? await memberships.updateRfidForUser(memberId, text(rfidInput.rfid_id, 64) || null)
+        : await memberships.assignRfidFromTap(memberId, tapId);
+      if (!updatedMembership) {
+        return res.status(409).json({ error: "The card or membership is no longer available. Tap the card again if it is still unassigned." });
+      }
     }
 
     return res.status(200).json({ ok: true, user: updatedUser, membership: updatedMembership });
