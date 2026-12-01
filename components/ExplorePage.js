@@ -42,9 +42,9 @@ export default function ExplorePage({
 
   useEffect(() => {
     if (resourceType !== "equipment" || router.query.canceled !== "true") return;
-    const sessionId = router.query.session_id;
-    if (typeof sessionId !== "string" || !sessionId.startsWith("cs_")) {
-      setCheckoutCancelMessage("Checkout canceled. We couldn't verify the checkout session, so please check your reservations.");
+    const bookingId = router.query.bookingId;
+    if (typeof bookingId !== "string" || !/^\d+$/.test(bookingId)) {
+      setCheckoutCancelMessage("Checkout canceled. We couldn't identify the pending booking, so please check your reservations.");
       return;
     }
 
@@ -61,7 +61,7 @@ export default function ExplorePage({
         const response = await fetch("/api/reservations/cancel-checkout", {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-csrf-token": csrfData.csrfToken },
-          body: JSON.stringify({ session_id: sessionId }),
+          body: JSON.stringify({ booking_id: bookingId }),
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || result.error || "We couldn't release the pending reservation.");
@@ -74,7 +74,7 @@ export default function ExplorePage({
     };
     releasePendingCheckout();
     return () => { cancelled = true; };
-  }, [resourceType, router.query.canceled, router.query.session_id]);
+  }, [resourceType, router.query.canceled, router.query.bookingId]);
   const available = items.filter((item) => !item.unavailable);
   const unavailable = items.filter((item) => item.unavailable);
 

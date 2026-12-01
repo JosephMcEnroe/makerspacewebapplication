@@ -16,12 +16,21 @@ export default async function handler(req, res) {
   if (!user) return res.status(401).json({ error: "Sign in to manage this checkout." });
   if (!verifyCsrfToken(req)) return res.status(403).json({ error: "Invalid or missing CSRF token." });
 
-  const { session_id: sessionId } = req.body || {};
-  if (typeof sessionId !== "string" || !sessionId.startsWith("cs_")) {
-    return res.status(400).json({ error: "Invalid checkout session." });
+  const { booking_id: bookingId } = req.body || {};
+  if (!/^\d+$/.test(String(bookingId || ""))) {
+    return res.status(400).json({ error: "Invalid booking ID." });
   }
 
   try {
+    const booking = await bookings.findPendingCheckoutByBookingId({ bookingId, userId: user.user_id });
+    if (!booking) return res.status(404).json({ error: "Booking not found." });
+    if (booking.status === "EXPIRED") {
+      return res.status(200).json({ status: "expired", releasedCount: 0, message: "Checkout has already expired. The time slot is released." });
+    }
+    if (booking.status !== "PENDING_PAYMENT" || !booking.stripe_checkout_session_id) {
+      return res.status(409).json({ error: "This booking is not an unpaid pending checkout." });
+    }
+    const sessionId = booking.stripe_checkout_session_id;
     const stripe = getStripe();
     let session = await stripe.checkout.sessions.retrieve(sessionId);
     const metadata = session.metadata || {};
