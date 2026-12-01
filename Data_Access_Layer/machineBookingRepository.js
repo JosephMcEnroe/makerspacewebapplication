@@ -1,4 +1,4 @@
-import { query } from "@/lib/db";
+import { getPool, query } from "@/lib/db";
 
 export class machineBookingRepository {
     async findAllMachineBooking() {
@@ -25,6 +25,32 @@ export class machineBookingRepository {
 
         return rows;
     }
+
+    async expirePendingCheckout({ sessionId, userId }) {
+        const client = await getPool().connect();
+        try {
+            await client.query("BEGIN");
+            const result = await client.query(
+                `UPDATE "machine_booking"
+                 SET status = 'EXPIRED',
+                     booking_active = false,
+                     refund_eligible = false
+                 WHERE stripe_checkout_session_id = $1
+                   AND user_id = $2
+                   AND status = 'PENDING_PAYMENT'
+                 RETURNING booking_id`,
+                [sessionId, Number(userId)]
+            );
+            await client.query("COMMIT");
+            return result.rowCount;
+        } catch (error) {
+            await client.query("ROLLBACK");
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
 
     async createMachineBooking(booking) {
         const { rows } = await query(`
