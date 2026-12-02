@@ -1,4 +1,4 @@
-import { query } from "@/lib/db";
+import { getPool, query } from "@/lib/db";
 
 export class machineBookingRepository {
     async findAllMachineBooking() {
@@ -25,6 +25,71 @@ export class machineBookingRepository {
 
         return rows;
     }
+
+    async findPendingCheckoutByBookingId({ bookingId, userId }) {
+        const { rows } = await query(
+            `SELECT booking_id, status, stripe_checkout_session_id
+             FROM "machine_booking"
+             WHERE booking_id = $1 AND user_id = $2
+             LIMIT 1`,
+            [Number(bookingId), Number(userId)]
+        );
+        return rows[0] || null;
+    }
+
+
+    async attachCheckoutSession({ sessionId, bookingIds }) {
+        const { rowCount } = await query(
+            `UPDATE "machine_booking"
+             SET stripe_checkout_session_id = $1
+             WHERE booking_id = ANY($2::int[])
+               AND status = 'PENDING_PAYMENT'
+               AND stripe_checkout_session_id IS NULL`,
+            [sessionId, bookingIds.map(Number)]
+        );
+        return rowCount;
+    }
+
+
+    async expirePendingBookingsByIds({ bookingIds }) {
+        const { rowCount } = await query(
+            `UPDATE "machine_booking"
+             SET status = 'EXPIRED',
+                 booking_active = false,
+                 refund_eligible = false
+             WHERE booking_id = ANY($1::int[])
+               AND status = 'PENDING_PAYMENT'`,
+            [bookingIds.map(Number)]
+        );
+        return rowCount;
+    }
+
+
+    async expirePendingCheckout({ sessionId, userId }) {
+        const client = await getPool().connect();
+        try {
+            await client.query("BEGIN");
+            const result = await client.query(
+                `UPDATE "machine_booking"
+                 SET status = 'EXPIRED',
+                     booking_active = false,
+                     refund_eligible = false
+                 WHERE stripe_checkout_session_id = $1
+                   AND user_id = $2
+                   AND status = 'PENDING_PAYMENT'
+                 RETURNING booking_id`,
+                [sessionId, Number(userId)]
+            );
+            await client.query("COMMIT");
+            return result.rowCount;
+        } catch (error) {
+            await client.query("ROLLBACK");
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
 
     async createMachineBooking(booking) {
         const { rows } = await query(`

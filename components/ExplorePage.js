@@ -1,6 +1,6 @@
 import MembershipRequiredDialog from "./MembershipRequiredDialog";
 import Head from "next/head";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { useAuthContext } from "@/context/AuthContext";
 import ResourceCard from "./ReservationProductCard";
@@ -36,6 +36,45 @@ export default function ExplorePage({
     return item && requestedResourceId ? { ...item, initialResourceId: requestedResourceId } : item || null;
   });
   const [bookingError, setBookingError] = useState("");
+  const [checkoutCancelMessage, setCheckoutCancelMessage] = useState("");
+  const [checkoutCancelError, setCheckoutCancelError] = useState("");
+  const [checkoutCancelLoading, setCheckoutCancelLoading] = useState(false);
+
+  useEffect(() => {
+    if (resourceType !== "equipment" || router.query.canceled !== "true") return;
+    const bookingId = router.query.bookingId;
+    if (typeof bookingId !== "string" || !/^\d+$/.test(bookingId)) {
+      setCheckoutCancelMessage("Checkout canceled. We couldn't identify the pending booking, so please check your reservations.");
+      return;
+    }
+
+    let cancelled = false;
+    const releasePendingCheckout = async () => {
+      setCheckoutCancelLoading(true);
+      setCheckoutCancelMessage("");
+      setCheckoutCancelError("");
+      try {
+        const csrfResponse = await fetch("/api/auth/csrf");
+        const csrfData = await csrfResponse.json();
+        if (!csrfResponse.ok || !csrfData.csrfToken) throw new Error("Could not verify this request. Please refresh and try again.");
+
+        const response = await fetch("/api/reservations/cancel-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-csrf-token": csrfData.csrfToken },
+          body: JSON.stringify({ booking_id: bookingId }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || result.error || "We couldn't release the pending reservation.");
+        if (!cancelled) setCheckoutCancelMessage(result.message || "Checkout canceled. The pending time slot has been released.");
+      } catch (error) {
+        if (!cancelled) setCheckoutCancelError(error.message || "We couldn't verify the canceled checkout. Please check your reservations.");
+      } finally {
+        if (!cancelled) setCheckoutCancelLoading(false);
+      }
+    };
+    releasePendingCheckout();
+    return () => { cancelled = true; };
+  }, [resourceType, router.query.canceled, router.query.bookingId]);
   const available = items.filter((item) => !item.unavailable);
   const unavailable = items.filter((item) => item.unavailable);
 
@@ -150,7 +189,11 @@ export default function ExplorePage({
         <p className={styles.bookingWindow}>{bookingWindow}</p>
       </header>
 
-      {router.query.canceled && <p role="status">Checkout canceled. No reservation was created.</p>}
+      {router.query.canceled === "true" && resourceType === "equipment" && (
+        <p role={checkoutCancelError ? "alert" : "status"}>
+          {checkoutCancelLoading ? "Verifying canceled checkout and releasing the time slot…" : checkoutCancelError || checkoutCancelMessage || "Checkout canceled."}
+        </p>
+      )}
       {bookingError && <p role="alert">{bookingError}</p>}
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>Available for Reservation</h2>
