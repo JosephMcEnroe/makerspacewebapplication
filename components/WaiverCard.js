@@ -16,6 +16,7 @@ export default function WaiverCard({ initiallySigned }) {
   const [signature, setSignature] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [hasOpenedPDF, setHasOpenedPDF] = useState(false);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -61,8 +62,15 @@ export default function WaiverCard({ initiallySigned }) {
             {WAIVER_TEXT.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
           </div>
 
+          <a
+            href="/waiver/Waiver.pdf"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setHasOpenedPDF(true)}
+          > View Liability Waiver (PDF) </a>
+
           <label className={styles.checkboxRow}>
-            <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+            <input type="checkbox" checked={agreed} disabled={!hasOpenedPDF} onChange={(event) => setAgreed(event.target.checked)} />
             I have read and agree to the waiver above.
           </label>
 
