@@ -2,13 +2,6 @@ import { useState } from "react";
 import { useAuthContext } from "@/context/AuthContext";
 import styles from "./WaiverCard.module.css";
 
-// Placeholder wording - replace with the studio's actual liability waiver
-const WAIVER_TEXT = [
-  "I understand that using tools, machines, and equipment at The Crafty Studio involves risk of injury and property damage.",
-  "I agree to follow all posted safety rules and staff instructions, to use only equipment I have been trained on, and to wear required protective gear.",
-  "I accept responsibility for my own safety and release The Crafty Studio, its staff, and volunteers from liability for injuries or damages arising from my use of the space, except where caused by their gross negligence.",
-];
-
 export default function WaiverCard({ initiallySigned }) {
   const { user, setUser } = useAuthContext();
   const [signed, setSigned] = useState(initiallySigned);
@@ -57,21 +50,24 @@ export default function WaiverCard({ initiallySigned }) {
         </p>
       ) : (
         <form onSubmit={handleSubmit}>
-          <p className={styles.intro}>You need to complete this waiver before using the studio.</p>
-          <div className={styles.waiverText}>
-            {WAIVER_TEXT.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-          </div>
-
-          <a
-            href="/waiver/Waiver.pdf"
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => setHasOpenedPDF(true)}
-          > View Liability Waiver (PDF) </a>
+          <p className={styles.intro}>
+            You need to complete{" "}
+            <a
+              className={styles.waiverLink}
+              href="/waiver/Waiver.pdf"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="this waiver (PDF, opens in a new tab)"
+              onClick={() => setHasOpenedPDF(true)}
+            >
+              this waiver
+            </a>{" "}
+            before using the studio.
+          </p>
 
           <label className={styles.checkboxRow}>
             <input type="checkbox" checked={agreed} disabled={!hasOpenedPDF} onChange={(event) => setAgreed(event.target.checked)} />
-            I have read and agree to the waiver above.
+            I have read and agree to the liability waiver.
           </label>
 
           <label htmlFor="waiverSignature" className={styles.label}>Type your full name to sign</label>

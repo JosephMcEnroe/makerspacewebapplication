@@ -6,6 +6,7 @@ import { useState } from "react";
 const publicRoutes = [
     "/",
     "/login",
+    "/forgot-password",
     "/register",
     "/reservations",
     "/tos",
