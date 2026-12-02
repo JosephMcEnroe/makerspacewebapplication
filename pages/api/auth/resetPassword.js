@@ -1,4 +1,4 @@
-import bcrypt from "bcrypt";
+import bcryptjs from "bcryptjs";
 import { verifyCsrfToken } from "@/lib/csrf";
 import { PasswordResetRepository } from "@/Data_Access_Layer/PasswordResetRepository";
 import { hashPasswordResetToken } from "@/lib/passwordResetToken";
@@ -36,19 +36,19 @@ export default async function handler(req, res) {
     }
     if (
         newPassword.length < 8 ||
-        Buffer.byteLength(newPassword, "utf8") > 72
+        Buffer.byteLength(newPassword, "utf8") > 128
     ) {
         return res.status(400).json({
             ok: false,
-            error: "Password must contain at least 8 characters and must not exceed 72 UTF-8 bytes.",
+            error: "Password must contain at least 8 characters and must not exceed 128 UTF-8 bytes.",
         });
     }
     try {
         const resetQuery = new PasswordResetRepository();
         // Hash the original reset token for database lookup.
         const tokenHash = hashPasswordResetToken(token);
-        // Hash the new password with bcrypt.
-        const passwordHash = await bcrypt.hash(newPassword, 12);
+        // Hash the new password with bcryptjs.
+        const passwordHash = await bcryptjs.hash(newPassword, 12);
         const success = await resetQuery.resetPassword(
             tokenHash,
             passwordHash
